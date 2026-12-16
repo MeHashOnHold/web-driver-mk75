@@ -93,6 +93,15 @@ describe('wire format matches vendor driver', () => {
       expect(await new Mk75(t, fast).readKeyMatrix()).toEqual(expected);
       expect(t.frames).toHaveLength(1);
     }
+    // Also handles a Chrome-prepended report ID (0x06) when the board omits the opcode echo.
+    const t = new Recorder();
+    const expected = classicMatrix();
+    const withId = new Uint8Array(DATA_FRAME_LEN + 1);
+    withId[0] = 0x06;
+    withId.set(frameOf(expected, 0x00), 1);
+    t.receiveFeature = async () => withId;
+    expect(await new Mk75(t, fast).readKeyMatrix()).toEqual(expected);
+    expect(t.frames).toHaveLength(1);
   });
 
   it('retries blank and stale-profile matrix replies, then accepts the valid one', async () => {

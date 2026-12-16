@@ -22,7 +22,7 @@ import {
 import type { Mk75Device } from '../protocol/device';
 import { buildLedMatrix, CUSTOM_MODE_INDEX, parseProfile } from '../protocol/lighting';
 import { loadPerKey, perKeyMap } from './perKeyStore';
-import type { DeviceApi } from './useDevice';
+import type { DeviceApi, DeviceSnapshot } from './useDevice';
 
 const KEY = 'mk75.gamemode';
 
@@ -137,11 +137,19 @@ export function useGameMode() {
 }
 
 /** Game mode status against the keyboard as last read. An unverifiable record is never reported as on, so the header cannot offer a foreign undo. */
+export function deviceGameModeStatus(
+  dev: Mk75Device | null | undefined,
+  snap: Pick<DeviceSnapshot, 'matrix' | 'profile'> | null | undefined,
+  s: Pick<State, 'active' | 'pending'> = state,
+) {
+  const blocked = recoveryBlocked(dev);
+  const status = blocked ? ('off' as const) : s.pending && s.active ? ('partial' as const) : gameModeStatus(s.active, snap?.matrix, snap?.profile);
+  return { status, blocked };
+}
+
 export function useGameModeStatus(api: DeviceApi) {
   const s = useGameMode();
-  const blocked = recoveryBlocked(api.dev);
-  const status = blocked ? 'off' as const : s.pending && s.active ? 'partial' as const : gameModeStatus(s.active, api.snap?.matrix, api.snap?.profile);
-  return { ...s, setup: selectedSetup(s), status, blocked };
+  return { ...s, setup: selectedSetup(s), ...deviceGameModeStatus(api.dev, api.snap, s) };
 }
 
 type ToggleApi = Pick<DeviceApi, 'dev' | 'snap' | 'run' | 'setSnap' | 'push'>;

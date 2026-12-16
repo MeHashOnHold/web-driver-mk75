@@ -135,7 +135,7 @@ export function probeResultsFile(reads: ProbeRead[], connection: { kind: string;
 export const GENERIC_FN_REPORTS: readonly { id: number; data: readonly number[] }[] = [
   { id: 2, data: [0x00, 0x00] },
   { id: 3, data: [0x08, 0x00, 0x01] },
-  { id: 6, data: [0x0a, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00] },
+  { id: 6, data: [0x0a, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00] },
 ];
 
 export function isGenericFnReport(id: number, data: Uint8Array): boolean {

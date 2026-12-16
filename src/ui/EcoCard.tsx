@@ -1,7 +1,7 @@
 import { describeEcoSettings, ECO_SLEEP_OPTIONS, type EcoLights, type EcoLive } from '../protocol/eco';
 import { useBatteryState } from './batteryStore';
 import { ecoStore, useEco } from './ecoStore';
-import { useGameMode } from './gameModeStore';
+import { useGameModeStatus } from './gameModeStore';
 import type { DeviceApi } from './useDevice';
 
 const BACKLIGHT_CHOICES: { id: string; label: string; value: EcoLights }[] = [
@@ -27,7 +27,7 @@ function lightsId(l: EcoLights): string {
 export function EcoCard({ api }: { api: DeviceApi }) {
   const eco = useEco();
   const battery = useBatteryState().current;
-  const gmActive = useGameMode().active !== null;
+  const gmActive = useGameModeStatus(api).status !== 'off';
   const { settings, active } = eco;
   const busy = !!api.busy;
 

@@ -129,7 +129,9 @@ export class Mk75 implements Mk75Device {
       await sleep(this.readDelay + attempt * 30);
       let reply = await this.receive(REPORT_DATA);
       // Some platforms keep the report ID on a reply that isn't exactly the descriptor size (see g5Wired.ts).
-      if (reply[0] === REPORT_DATA && reply[1] === readOp) reply = reply.subarray(1);
+      if (reply[0] === REPORT_DATA && (reply[1] === readOp || (!requireEcho && reply.length === DATA_HEADER_LEN + len + 1))) {
+        reply = reply.subarray(1);
+      }
       // A short block would be zero-padded and written back on the next save: retry instead.
       if (reply.length < DATA_HEADER_LEN + len) continue;
       const payload = reply.slice(DATA_HEADER_LEN, DATA_HEADER_LEN + len);

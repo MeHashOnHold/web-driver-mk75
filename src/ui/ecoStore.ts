@@ -17,7 +17,7 @@ import {
   type EcoSettings,
 } from '../protocol/eco';
 import { useBatteryState } from './batteryStore';
-import { useGameMode } from './gameModeStore';
+import { useGameModeStatus } from './gameModeStore';
 import type { DeviceApi } from './useDevice';
 
 const KEY = 'mk75.eco';
@@ -254,7 +254,7 @@ export function useEco(): EcoStoreState {
 /** Mounted once in App: watches battery readings and Game mode so Eco mode turns on and off automatically. */
 export function useEcoReaction(api: DeviceApi) {
   const battery = useBatteryState().current;
-  const gmActive = useGameMode().active !== null;
+  const gmActive = useGameModeStatus(api).status !== 'off';
   const eco = useEco();
   useEffect(() => {
     void ecoStore.react(api, battery, gmActive);

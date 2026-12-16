@@ -118,13 +118,15 @@ describe('side-light probe', () => {
   });
 
   it('recognises only the documented generic Fn reports, exactly', () => {
-    // PROTOCOL.md: every Fn shortcut sends `02 00 00` and `03 08 00 01`; a save adds `06 0A 07 …`.
+    // PROTOCOL.md: every Fn shortcut sends `02 00 00` and `03 08 00 01`; a save adds `06 0A 07 00 00 00 00 00` (7 data bytes).
     expect(GENERIC_FN_REPORTS).toHaveLength(3);
     for (const r of GENERIC_FN_REPORTS) expect(isGenericFnReport(r.id, Uint8Array.from(r.data))).toBe(true);
+    expect(isGenericFnReport(6, Uint8Array.of(0x0a, 0x07, 0, 0, 0, 0, 0))).toBe(true);
+    expect(isGenericFnReport(6, Uint8Array.of(0x0a, 0x07, 0, 0, 0, 0, 0, 0))).toBe(false); // 8 data bytes: too long
     expect(isGenericFnReport(3, Uint8Array.of(8, 0, 1, 9))).toBe(false); // longer payload: not the documented report
     expect(isGenericFnReport(3, Uint8Array.of(8, 0, 2))).toBe(false);
     expect(isGenericFnReport(2, Uint8Array.of(0, 0, 0))).toBe(false);
-    expect(isGenericFnReport(6, Uint8Array.of(0x0a, 0x07, 0, 0, 0, 0, 0, 1))).toBe(false);
+    expect(isGenericFnReport(6, Uint8Array.of(0x0a, 0x07, 0, 0, 0, 0, 1))).toBe(false);
     expect(isGenericFnReport(0x13, Uint8Array.of(8, 0, 1))).toBe(false); // wireless report ID: different protocol
   });
 
