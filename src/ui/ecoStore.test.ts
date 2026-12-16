@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { P_SLEEP } from '../protocol/byteRecord';
 import { decodeBattery } from '../protocol/device';
+import { defaultSettings } from '../protocol/gameMode';
 import { parseProfile } from '../protocol/lighting';
 import { WirelessLink } from '../protocol/wireless/link';
 import { Mk75Wireless } from '../protocol/wireless/mk75Wireless';
 import { MockWirelessIO } from '../protocol/wireless/mockWireless';
 import { createEcoStore } from './ecoStore';
+import { deviceGameModeStatus, gameModeStore, selectedSetup, turnGameModeOff, turnGameModeOn } from './gameModeStore';
 import type { DeviceApi, DeviceSnapshot } from './useDevice';
 
 class FakeStorage {
@@ -54,6 +56,11 @@ async function fakeApi() {
 }
 
 describe('ecoStore', () => {
+  afterEach(() => {
+    gameModeStore.restoreSettings(defaultSettings());
+    vi.restoreAllMocks();
+  });
+
   it('writes once below threshold, updates snap.profile for LiveTab Stop, and restores on charge', async () => {
     const storage = new FakeStorage();
     const notices: string[] = [];
@@ -129,5 +136,67 @@ describe('ecoStore', () => {
     expect(store.get().active?.deferred).toBe(false);
     expect(getWrites()).toBe(1);
     expect(io.led[0x18]).toBe(4);
+  });
+
+  it('restores sleep cleanly across Eco + interrupted Game mode retry + Turn Off + Eco off', async () => {
+    const store = createEcoStore({ storage: new FakeStorage(), nowIso: () => 'now', notifier: () => undefined });
+    store.updateSettings({ enabled: true, sleepCode: 2 });
+    const { io, dev, api } = await fakeApi();
+    io.led[0x18] = 10; // initial 5-minute sleep
+    api.setSnap({ ...api.snap!, profile: await dev.readProfile() });
+    const origLed = new Uint8Array(io.led);
+
+    // 1. Eco turns on: sleep 10 -> 2, backlight dimmed, side lights off
+    await store.react(api, decodeBattery(18, 0x01), deviceGameModeStatus(api.dev, api.snap).status !== 'off');
+    expect(io.led[0x18]).toBe(2);
+
+    // 2. Game mode (neverSleep: true) is interrupted after writing the profile (lost ack), then retried
+    gameModeStore.update({ ...selectedSetup(), neverSleep: true });
+    const writeProfile = dev.writeProfile.bind(dev);
+    vi.spyOn(dev, 'writeProfile').mockImplementationOnce(async (p) => {
+      await writeProfile(p);
+      throw new Error('interrupted');
+    });
+    await expect(turnGameModeOn(api)).rejects.toThrow('interrupted');
+    expect(gameModeStore.get().pending).toBe(true);
+    expect(io.led[0x18]).toBe(0); // Never on layout B
+    expect(deviceGameModeStatus(api.dev, api.snap).status).toBe('partial');
+
+    // Retry completes cleanly and keeps original pre-game-mode sleep (Eco's 2)
+    await turnGameModeOn(api);
+    expect(gameModeStore.get().pending).toBe(false);
+    expect(io.led[0x18]).toBe(0);
+
+    // 3. Game mode turns off -> restores Eco's sleep (2)
+    await turnGameModeOff(api);
+    expect(io.led[0x18]).toBe(2);
+
+    // 4. Charging turns Eco off -> restores the original LED block and 5-minute sleep (10)
+    await store.react(api, decodeBattery(25, 0x10), deviceGameModeStatus(api.dev, api.snap).status !== 'off');
+    expect(store.get().active).toBeNull();
+    expect(io.led).toEqual(origLed);
+  });
+
+  it('defers Eco during a verified pending Game mode write, but does not stay stuck on an unverified record', async () => {
+    const store = createEcoStore({ storage: new FakeStorage(), nowIso: () => 'now', notifier: () => undefined });
+    store.updateSettings({ enabled: true, sleepCode: 4 });
+    const { io, dev, api } = await fakeApi();
+    gameModeStore.update({ ...selectedSetup(), neverSleep: true });
+
+    // Interrupted Game mode write on this attachment -> pending & verified -> Eco defers profile writes
+    vi.spyOn(dev, 'writeKeyMatrix').mockRejectedValueOnce(new Error('interrupted'));
+    await expect(turnGameModeOn(api)).rejects.toThrow('interrupted');
+    expect(deviceGameModeStatus(api.dev, api.snap)).toEqual({ status: 'partial', blocked: false });
+    await store.react(api, decodeBattery(18, 0x01), deviceGameModeStatus(api.dev, api.snap).status !== 'off');
+    expect(store.get().active?.deferred).toBe(true);
+    expect(io.led[0x18]).toBe(0); // sleep untouched while Game mode is pending
+
+    // On a second attachment (or after reload), the saved record is unverified (blocked) and status is off:
+    // Eco is not permanently deferred by a record that cannot be turned off on this connection.
+    const second = await fakeApi();
+    expect(deviceGameModeStatus(second.api.dev, second.api.snap)).toEqual({ status: 'off', blocked: true });
+    await store.react(second.api, decodeBattery(18, 0x01), deviceGameModeStatus(second.api.dev, second.api.snap).status !== 'off');
+    expect(store.get().active?.deferred).toBe(false);
+    expect(second.io.led[0x18]).toBe(4);
   });
 });

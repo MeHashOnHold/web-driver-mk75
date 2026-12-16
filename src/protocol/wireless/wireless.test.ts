@@ -3,7 +3,7 @@ import { MK75_KEYS } from '../../device/mk75Layout';
 import { encodeAction, getKeyCode, setKeyCode } from '../keycodes';
 import { CUSTOM_GROUP, CUSTOM_MODE_INDEX, parseProfile, patchProfile, parseRgbTable, patchRgbTable } from '../lighting';
 import { wiredToWireless, wirelessToWired } from './codes';
-import { WirelessLink } from './link';
+import { WirelessLink, type ReportIO } from './link';
 import { planMacros } from '../macro';
 import { MockWirelessIO, PALETTE_TAIL } from './mockWireless';
 import { Mk75Wireless } from './mk75Wireless';
@@ -11,6 +11,31 @@ import { buildPacket, chunk } from './packet';
 
 const hx = (id: number, b: Uint8Array) => [id, ...b].map((x) => x.toString(16).padStart(2, '0')).join(' ');
 const fast = { pace: 0, livePace: 0, ackMs: 300, readMs: 300 };
+
+it('logs only input reports on the wireless configuration route', async () => {
+  let emit!: (id: number, data: Uint8Array) => void;
+  const io: ReportIO = {
+    name: 'Simulated wireless HID',
+    async send() {},
+    async close() {},
+    onInput(cb) { emit = cb; return () => {}; },
+  };
+  const logged: Uint8Array[] = [];
+  const link = new WirelessLink(io, 0x13, (_dir, body) => logged.push(body), fast);
+  const config = buildPacket(0x13, 0x44, 1, 0, 0, Uint8Array.of(1));
+  emit(3, Uint8Array.of(8, 0, 1));
+  emit(0x13, config);
+  expect(logged).toEqual([config]);
+  await link.close();
+
+  // Combo receivers (0x15) can answer on 0x13 while still excluding unrelated input reports.
+  const comboLogged: Uint8Array[] = [];
+  const combo = new WirelessLink(io, 0x15, (_dir, body) => comboLogged.push(body), fast);
+  emit(3, Uint8Array.of(8, 0, 1));
+  emit(0x13, config);
+  expect(comboLogged).toEqual([config]);
+  await combo.close();
+});
 
 // Expected bytes = requests captured by emulating the vendor CDevComboFilm/CDev3632 send routines.
 describe('wireless packets match vendor', () => {

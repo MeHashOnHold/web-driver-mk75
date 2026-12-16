@@ -57,8 +57,10 @@ export class WirelessLink {
       gapMs: 250,
     },
   ) {
-    this.unsub = io.onInput((_id, body) => {
-      this.log?.('in', body);
+    this.unsub = io.onInput((id, body) => {
+      // The same HID interface can expose other input reports. Export only configuration traffic
+      // (0x15 Combo receivers may also answer on 0x13).
+      if (id === reportId || id === 0x13) this.log?.('in', body);
       const p = parsePacket(body);
       this.waiters = this.waiters.filter((w) => !w(p));
     });
